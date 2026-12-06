@@ -20,6 +20,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef __APPLE__
+// Apple platforms have no fseeko64; off_t is already 64-bit there.
+#define fseeko64 fseeko
+#endif
+
 #ifdef _MSC_VER
 #define fileno _fileno
 #define fseeko _fseeki64
