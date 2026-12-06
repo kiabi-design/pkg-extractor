@@ -1,0 +1,107 @@
+name: PKGExtractor
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CLANG_CXX_LANGUAGE_STANDARD: "c++2b"
+    CLANG_CXX_LIBRARY: "libc++"
+    CLANG_ENABLE_OBJC_ARC: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: NO
+    ENABLE_BITCODE: NO
+
+targets:
+  CryptoPP:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: Native/externals/cryptopp
+        excludes:
+          - "bench*.cpp"
+          - "test.cpp"
+          - "validat*.cpp"
+          - "datatest.cpp"
+          - "regtest*.cpp"
+          - "fipsalgt.cpp"
+          - "dlltest.cpp"
+          - "cryptlib_bds.cpp"
+          - "fipstest.cpp"
+          - "adhoc.cpp"
+          - "ppc_power*.cpp"
+          - "ppc_simd.cpp"
+          - "*_armv4.cpp"
+          - "neon_simd.cpp"
+          - "License.txt"
+          - "*.md"
+    settings:
+      base:
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - CRYPTOPP_DISABLE_ASM=1
+          - NDEBUG=1
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        SKIP_INSTALL: YES
+
+  PKGExtractor:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/App
+      - path: Sources/Bridge
+      # shadPS4 extraction core (GPL-2.0-or-later), same file list as the Android CMakeLists.txt
+      - path: Native/src/core/loader.cpp
+      - path: Native/src/core/file_format/pkg.cpp
+      - path: Native/src/core/file_format/psf.cpp
+      - path: Native/src/core/file_format/pkg_type.cpp
+      - path: Native/src/core/crypto/crypto.cpp
+      - path: Native/src/common/io_file.cpp
+      - path: Native/src/common/assert.cpp
+      - path: Native/src/common/error.cpp
+      - path: Native/src/common/path_util.cpp
+      - path: Native/src/common/string_util.cpp
+      - path: Assets.xcassets
+    dependencies:
+      - target: CryptoPP
+        link: true
+      - sdk: libz.tbd
+    info:
+      path: Sources/App/Info.plist
+      properties:
+        CFBundleDisplayName: PKG Extractor
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.pkgextractor.ios
+        PRODUCT_NAME: PKGExtractor
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridge/PKGExtractor-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/Native/src"
+          - "$(SRCROOT)/Native/externals"
+          - "$(SRCROOT)/Native/externals/fmt/include"
+        GCC_PREPROCESSOR_DEFINITIONS:
+          - FMT_HEADER_ONLY=1
+          - HAVE_EXTRACTOR=1
+          - CRYPTOPP_DISABLE_ASM=1
+        GCC_WARN_INHIBIT_ALL_WARNINGS: YES
+        CODE_SIGN_STYLE: Manual
