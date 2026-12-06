@@ -19,8 +19,8 @@ struct ContentView: View {
     @State private var pkgName = ""
     @State private var pkgSize: Int64 = 0
     @State private var customDir: URL?
-    @State private var pickingPkg = false
-    @State private var pickingDir = false
+    @State private var picker: PickerKind?
+    @State private var localPkgs: [URL] = []
     @State private var message = ""
     @State private var scopedURLs: [URL] = []
 
@@ -62,7 +62,7 @@ struct ContentView: View {
                             Text("→ \(outputDisplay)").font(.footnote).foregroundColor(txt)
                                 .lineLimit(3).truncationMode(.middle)
                             HStack {
-                                Button(customDir == nil ? "Choose folder…" : "Change folder…") { pickingDir = true }
+                                Button(customDir == nil ? "Choose folder…" : "Change folder…") { picker = .folder }
                                 if customDir != nil {
                                     Button("Use default") { setCustom(nil) }
                                 }
@@ -73,6 +73,32 @@ struct ContentView: View {
                                 Text(w).font(.caption).foregroundColor(red)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if engine.state != .running {
+                        card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("PKG files in the app folder").font(.caption).foregroundColor(txt2)
+                                    Spacer()
+                                    Button("Refresh") { refreshLocal() }.font(.caption)
+                                }
+                                if localPkgs.isEmpty {
+                                    Text("Nothing here yet. Copy a .pkg with the Files app into the app's Documents folder (On My iPhone › PKG Extractor, or the LiveContainer folder), then tap Refresh.")
+                                        .font(.caption2).foregroundColor(txt2)
+                                }
+                                ForEach(localPkgs, id: \.path) { u in
+                                    Button { selectPkg(u, copied: false) } label: {
+                                        HStack {
+                                            Text(u.lastPathComponent).font(.footnote).foregroundColor(txt).lineLimit(1).truncationMode(.middle)
+                                            Spacer()
+                                            Text(Format.bytes(Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)))
+                                                .font(.caption2).foregroundColor(txt2)
+                                        }
+                                    }
+                                }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
 
                     if !message.isEmpty {
@@ -90,23 +116,17 @@ struct ContentView: View {
                 .padding(18)
             }
         }
-        .fileImporter(isPresented: $pickingPkg, allowedContentTypes: pkgTypes, allowsMultipleSelection: false) { r in
-            if case .success(let urls) = r, let u = urls.first { selectPkg(u) }
+        .sheet(item: $picker) { kind in
+            DocumentPicker(kind: kind, onPick: { urls in
+                picker = nil
+                guard let u = urls.first else { return }
+                if kind == .folder { setCustom(u) } else { selectPkg(u, copied: kind == .fileCopy) }
+            }, onCancel: { picker = nil })
         }
-        .fileImporter(isPresented: $pickingDir, allowedContentTypes: [.folder], allowsMultipleSelection: false) { r in
-            if case .success(let urls) = r, let u = urls.first { setCustom(u) }
-        }
-        .onAppear { loadCustom() }
+        .onAppear { loadCustom(); refreshLocal() }
     }
 
     // MARK: - parts
-
-    private var pkgTypes: [UTType] {
-        var t: [UTType] = []
-        if let p = UTType(filenameExtension: "pkg") { t.append(p) }
-        t.append(.data)
-        return t
-    }
 
     private var buttons: some View {
         VStack(spacing: 10) {
@@ -116,10 +136,12 @@ struct ContentView: View {
             case .done:
                 bigButton("Extract another", color: cyan) { engine.reset(); clearPkg() }
             case .idle, .failed, .cancelled:
-                bigButton(pkgURL == nil ? "Choose PKG file" : "Choose another PKG", color: violet) { pickingPkg = true }
+                bigButton(pkgURL == nil ? "Choose PKG file" : "Choose another PKG", color: violet) { picker = .file }
                 if pkgURL != nil {
                     bigButton("Extract", color: green) { startExtract() }
                 }
+                Button("Picker not working? Import a copy instead") { picker = .fileCopy }
+                    .font(.footnote).foregroundColor(txt2)
             }
         }
     }
@@ -201,14 +223,32 @@ struct ContentView: View {
 
     // MARK: - package
 
-    private func selectPkg(_ url: URL) {
+    private func selectPkg(_ url: URL, copied: Bool) {
         clearPkg()
+        // Access may be refused or not required (e.g. inside LiveContainer); ignore the result and test reading instead.
         if url.startAccessingSecurityScopedResource() { scopedURLs.append(url) }
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
+            message = "Cannot read this file. Use “Import a copy instead”, or copy the .pkg into the app's Documents folder with Files and pick it from the list."
+            return
+        }
         pkgURL = url
         pkgName = url.lastPathComponent
         pkgSize = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         message = ""
         engine.reset()
+    }
+
+    /// .pkg files lying in the app's Documents folder (and the Inbox iOS uses for "Open in…").
+    private func refreshLocal() {
+        let fm = FileManager.default
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        var found: [URL] = []
+        for dir in [docs, docs.appendingPathComponent("Inbox")] {
+            if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
+                found += items.filter { $0.pathExtension.lowercased() == "pkg" }
+            }
+        }
+        localPkgs = found.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private func clearPkg() {
@@ -223,7 +263,12 @@ struct ContentView: View {
             message = "Not enough space: the package is \(Format.bytes(pkgSize)) and extracted data can be larger. Only \(Format.bytes(free)) free."
             return
         }
-        engine.start(pkgURL: pkg, outDir: outBase)
+        var out = outBase
+        if customDir != nil && !FileManager.default.isWritableFile(atPath: out.path) {
+            message = "The chosen folder is not writable here, using the app folder instead."
+            out = defaultOut
+        }
+        engine.start(pkgURL: pkg, outDir: out)
     }
 
     private var storageLine: String {
