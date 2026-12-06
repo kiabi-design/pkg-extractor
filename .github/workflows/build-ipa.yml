@@ -2,8 +2,6 @@ name: Build unsigned IPA
 
 on:
   push:
-    branches: [main, master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -14,7 +12,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -22,31 +21,10 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build (no code signing)
-        run: |
-          set -o pipefail
-          xcodebuild \
-            -project PKGExtractor.xcodeproj \
-            -scheme PKGExtractor \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build.log | tail -n 60
+      - name: Build unsigned IPA
+        run: bash scripts/build-ipa.sh
 
-      - name: Package IPA
-        run: |i
-          APP="build/Build/Products/Release-iphoneos/PKGExtractor.app"
-          test -d "$APP"
-          rm -rf Payload PKGExtractor-unsigned.ipa
-          mkdir Payload
-          cp -R "$APP" Payload/
-          zip -qry PKGExtractor-unsigned.ipa Payload
-          ls -lh PKGExtractor-unsigned.ipa
-
-      - name: Upload IPA artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: PKGExtractor-unsigned-ipa
@@ -59,7 +37,7 @@ jobs:
           name: build-log
           path: build.log
 
-      - name: Publish release (tags only)
+      - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
